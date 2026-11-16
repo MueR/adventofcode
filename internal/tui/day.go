@@ -82,8 +82,10 @@ type partState struct {
 	took       time.Duration
 	err        string
 	cur, total int
-	example    bool // the last run used the example input
-	animate    bool // the last run was animated: its timing is meaningless
+	example    bool   // the last run used the example input
+	input      string // the input of the last run, as shown
+	official   bool   // the last run used the day's own input.txt: its answer may be submitted
+	animate    bool   // the last run was animated: its timing is meaningless
 	frame      string
 	viz        viewport.Model
 }
@@ -103,6 +105,9 @@ type dayModel struct {
 
 	tab  tabID
 	full bool // the active part's visualization takes the whole screen
+
+	input  string       // input file for r/R; empty: the day's input.txt
+	inputs *inputDialog // non-nil while the input dialog is open
 
 	markdown string
 	puzzle   viewport.Model
@@ -234,32 +239,41 @@ func (d *dayModel) spin() tea.Cmd {
 	return d.spinner.Tick
 }
 
-// startRun (re)starts the solution for one part (1 or 2) or both (0). With
-// example it runs input_example.txt, creating it from the puzzle's first
-// sample when missing. With animate the frames are played back at 30 fps
-// instead of being dropped. Parts that are not run keep their last result.
+// startRun (re)starts the solution for one part (1 or 2) or both (0) on the
+// selected input (see the input dialog). With example it runs
+// input_example.txt instead, creating it from the puzzle's first sample when
+// missing. With animate the frames are played back at 30 fps instead of being
+// dropped. Parts that are not run keep their last result.
 func (d *dayModel) startRun(part int, example, animate bool) tea.Cmd {
 	if d.cancel != nil {
 		d.cancel()
 	}
-	opts := runner.Options{Root: d.root, Year: d.year, Day: d.day, Part: part, Example: example, Animate: animate}
-	if example {
-		opts.Input = filepath.Join(d.dir, "input_example.txt")
-		if !exists(opts.Input) {
+	examplePath := filepath.Join(d.dir, exampleInput)
+	input := d.inputPath()
+	if example || input == examplePath {
+		example, input = true, examplePath
+		if !exists(input) {
 			if len(d.samples) == 0 {
 				d.alert("no input_example.txt and no sample to create it from")
 				return nil
 			}
-			if err := os.WriteFile(opts.Input, []byte(aoc.Trim(d.samples[0])+"\n"), 0o644); err != nil {
+			if err := os.WriteFile(input, []byte(aoc.Trim(d.samples[0])+"\n"), 0o644); err != nil {
 				d.alert("writing input_example.txt: %v", err)
 				return nil
 			}
 			d.logf("created input_example.txt from the first sample")
 		}
-	} else if !exists(filepath.Join(d.dir, "input.txt")) {
-		d.alert("no input.txt — press f to fetch it")
+	} else if !exists(input) {
+		if d.input == "" {
+			d.alert("no input.txt — press f to fetch it")
+		} else {
+			d.alert("input %s not found — press i to choose another", d.inputName())
+		}
 		return nil
 	}
+	opts := runner.Options{Root: d.root, Year: d.year, Day: d.day, Part: part, Input: input, Example: example, Animate: animate}
+	shown := displayPath(d.dir, input)
+	official := input == filepath.Join(d.dir, ownInput)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	d.runID++
@@ -271,18 +285,15 @@ func (d *dayModel) startRun(part int, example, animate bool) tea.Cmd {
 			p := &d.parts[i]
 			p.status, p.value, p.err, p.took, p.cur, p.total = partQueued, "", "", 0, 0, 0
 			p.example, p.animate, p.frame = example, animate, ""
+			p.input, p.official = shown, official
 			p.viz.SetContent("")
 		}
-	}
-	input := "input.txt"
-	if example {
-		input = "input_example.txt"
 	}
 	what := "both parts"
 	if part != 0 {
 		what = fmt.Sprintf("part %d", part)
 	}
-	d.logs = append(d.logs, d.sep(fmt.Sprintf("run %s on %s · %s", what, input, time.Now().Format("15:04:05"))))
+	d.logs = append(d.logs, d.sep(fmt.Sprintf("run %s on %s · %s", what, shown, time.Now().Format("15:04:05"))))
 	d.syncOutput()
 	return tea.Batch(waitRun(d.runID, runner.Run(ctx, opts)), d.spin())
 }
@@ -383,7 +394,18 @@ func (d *dayModel) update(msg tea.Msg) tea.Cmd {
 		if d.confirm != nil {
 			return d.confirmKey(msg)
 		}
+		if d.inputs != nil {
+			return d.inputKey(msg)
+		}
 		return d.key(msg)
+
+	default:
+		// The file browser loads directories asynchronously.
+		if d.inputs != nil && d.inputs.browsing {
+			var cmd tea.Cmd
+			d.inputs.picker, cmd = d.inputs.picker.Update(msg)
+			return cmd
+		}
 	}
 	return nil
 }
@@ -474,6 +496,8 @@ func (d *dayModel) key(msg tea.KeyPressMsg) tea.Cmd {
 		return d.startRun(part, true, true)
 	case "t":
 		return d.startTests()
+	case "i":
+		return d.openInputs()
 	case "a":
 		return tea.Batch(d.startRun(part, d.example, false), d.startTests())
 	case "s":
@@ -726,6 +750,11 @@ func (d *dayModel) view(s styles) string {
 	if d.watch != nil {
 		watch = s.green.Render("● watching")
 	}
+	inputStyle := s.dim
+	if d.input != "" {
+		inputStyle = s.gold // not the day's own input: answers can't be submitted
+	}
+	watch = inputStyle.Render("input: "+d.inputName()) + s.dim.Render("  ·  ") + watch
 	header := s.title.Render(fmt.Sprintf(" %d · %s", d.year, d.title))
 	header += strings.Repeat(" ", max(1, d.w-lipgloss.Width(header)-lipgloss.Width(watch)-1)) + watch
 
@@ -754,6 +783,8 @@ func (d *dayModel) view(s styles) string {
 	switch {
 	case d.confirm != nil:
 		out = overlayCenter(out, d.confirmBox(s), d.w, d.h)
+	case d.inputs != nil:
+		out = overlayCenter(out, d.inputBox(s), d.w, d.h)
 	case d.celebrate > 0:
 		out = starBurst(out, s, d.celebrate, d.w, d.h)
 	}
@@ -763,12 +794,12 @@ func (d *dayModel) view(s styles) string {
 func (d *dayModel) footer(s styles) string {
 	switch d.tab {
 	case tabPart1, tabPart2:
-		return s.keys("r/R", "run/animate", "e/E", "example", "s", "submit", "c", "copy", "z", "full screen",
+		return s.keys("r/R", "run/animate", "e/E", "example", "i", "input", "s", "submit", "c", "copy", "z", "full screen",
 			"t", "test", "x", "kill", "1-4", "tabs", "w", "watch", "esc", "back")
 	case tabOutput:
 		return s.keys("↑↓", "scroll", "r", "run", "t", "test", "x", "kill", "1-4", "tabs", "esc", "back")
 	}
-	return s.keys("↑↓", "scroll", "r/e", "run both", "t", "test", "f", "fetch", "1-4", "tabs", "w", "watch", "esc", "back")
+	return s.keys("↑↓", "scroll", "r/e", "run both", "i", "input", "t", "test", "f", "fetch", "1-4", "tabs", "w", "watch", "esc", "back")
 }
 
 // fullView draws only the current part's visualization, using the whole screen.
@@ -867,13 +898,13 @@ func (d *dayModel) panel(s styles, part int) string {
 		line("  %s", s.dim.Render("details on the Output tab (4)"))
 	}
 	if p.status != partIdle {
-		input := "input.txt"
-		if p.example {
-			input = "example input"
+		if p.official || p.example {
+			line("  %s", s.dim.Render(p.input))
+		} else {
+			line("  %s", s.gold.Render(p.input)+s.dim.Render(" · not submittable"))
 		}
-		line("  %s", s.dim.Render(input))
 	}
-	if part <= len(d.answers) && !p.example {
+	if part <= len(d.answers) && p.official {
 		mark := ""
 		if p.status == partDone {
 			mark = s.red.Render(" ✘ differs")

@@ -3,7 +3,7 @@
 //	aoc [-year Y] [-day D]    start the TUI (on the calendar, or on a day with -day)
 //	aoc new   [-year] [-day]  scaffold a day and fetch its input and description
 //	aoc fetch [-year] [-day]  re-fetch the description (e.g. after solving part 1)
-//	aoc run   [-year] [-day] [-part N] [-example]
+//	aoc run   [-year] [-day] [-part N] [-example | -input FILE]
 //	aoc test  [-year] [-day]
 //	aoc submit -part N [-year] [-day] ANSWER   (asks for confirmation)
 //
@@ -66,7 +66,11 @@ func run(ctx context.Context, args []string) error {
 	case "run":
 		part := fs.Int("part", 0, "run only this part")
 		example := fs.Bool("example", false, "run with example input (input_example.txt)")
+		input := fs.String("input", "", "run on this input file instead of input.txt (e.g. a larger generated data set)")
 		_ = fs.Parse(args)
+		if *example && *input != "" {
+			return errors.New("use either -example or -input")
+		}
 		if err := calendar.Validate(*year, *day); err != nil {
 			return err
 		}
@@ -74,10 +78,24 @@ func run(ctx context.Context, args []string) error {
 		if *part != 0 {
 			goArgs = append(goArgs, "-part", strconv.Itoa(*part))
 		}
-		if *example {
+		label := "input.txt"
+		switch {
+		case *example:
 			goArgs = append(goArgs, "-example", "-input", filepath.Join(calendar.Dir(*year, *day), "input_example.txt"))
+			label = "input_example.txt"
+		case *input != "":
+			// go run executes in the repo root: make the path independent of it.
+			abs, err := filepath.Abs(*input)
+			if err != nil {
+				return err
+			}
+			if _, err := os.Stat(abs); err != nil {
+				return err
+			}
+			goArgs = append(goArgs, "-input", abs)
+			label = *input
 		}
-		fmt.Printf("🎄 %d day %d\n", *year, *day)
+		fmt.Printf("🎄 %d day %d · %s\n", *year, *day, label)
 		return goCmd(ctx, root, goArgs...)
 	case "submit":
 		part := fs.Int("part", 0, "part to submit (1 or 2)")

@@ -28,6 +28,7 @@ saving any `.go` file or input re-runs both parts and the tests.
 | `r` / `e` | run on `input.txt` / `input_example.txt` (created from the first sample when missing): only the current part on a part tab, both parts elsewhere |
 | `R` / `E` | same, animated: frames play back at 30 fps instead of being dropped (timings are meaningless) |
 | `t` / `a` | run tests / run and test |
+| `i` | choose the input for `r`/`R`: `input.txt`, the example, any other `input*.txt` in the day folder, or any file via Browse… |
 | `s` | submit the answer of the current part tab (asks for confirmation) |
 | `z` | full-screen visualization of the current part |
 | `c` | copy the answer of the current part (elsewhere: the latest) to the clipboard |
@@ -42,6 +43,11 @@ titles or status messages, which makes it suitable for screen recordings: start 
 (or `E` for the example) to play that part back, and `esc` to leave. Frames larger than the screen
 scroll with the usual keys or the mouse wheel.
 
+**Other inputs.** Larger or generated data sets can be dropped into the day folder as `input_<name>.txt`
+(gitignored like the real input) and picked with `i`, or picked from anywhere with Browse…; the header
+shows the current input. From the shell: `aoc run -input FILE`. Answers from anything but the day's own
+`input.txt` are never submitted and not compared with accepted answers.
+
 Results are compared with answers you've already had accepted on the site.
 
 ## Submitting
@@ -51,7 +57,7 @@ which asks for the same confirmation.
 
 Every attempt is recorded in `.aoc/state.json` (gitignored), and answers are refused locally, without contacting
 the site, when:
-- they came from an example run,
+- they came from an example run or any input other than the day's own `input.txt`,
 - the part is already solved,
 - the same answer was already rejected,
 - the number is outside the bounds learned from earlier "too high" / "too low" responses,
@@ -66,7 +72,7 @@ Year and day default to today's puzzle.
 aoc new   [-year Y] [-day D]   # scaffold YYYY/dayNN, fetch input + description
 aoc fetch [-year Y] [-day D]   # refresh README.md (part 2 appears after solving part 1)
 aoc test  [-year Y] [-day D]   # go test the day
-aoc run   [-year Y] [-day D] [-part N] [-example]   # -example reads input_example.txt
+aoc run   [-year Y] [-day D] [-part N] [-example | -input FILE]   # -example reads input_example.txt
 aoc submit -part N [-year Y] [-day D] ANSWER        # asks for confirmation
 ```
 

@@ -137,8 +137,8 @@ func (a *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.closeDay()
 			return a, tea.Quit
 		}
-		if a.day != nil && (a.day.confirm != nil || a.day.full) {
-			return a, a.day.update(msg) // the dialog and full screen take every key
+		if a.day != nil && (a.day.confirm != nil || a.day.inputs != nil || a.day.full) {
+			return a, a.day.update(msg) // dialogs and full screen take every key
 		}
 		if a.day != nil {
 			switch keyName(msg) {

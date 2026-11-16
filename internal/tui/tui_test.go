@@ -65,6 +65,9 @@ func newTestDay(t *testing.T, w, h int) *dayModel {
 	d := newDay(t.TempDir(), 2025, 7, &api.Client{}, nil)
 	d.resize(w, h, newStyles(true))
 	d.runID = 1
+	for i := range d.parts { // as if the last run used the day's own input
+		d.parts[i].input, d.parts[i].official = ownInput, true
+	}
 	return d
 }
 
@@ -293,6 +296,114 @@ func TestAppFullScreenKeepsDayAndHidesStatus(t *testing.T) {
 	assert.False(t, a.day.full)
 	a.Update(tea.KeyPressMsg{Code: 'q', Text: "q"})
 	assert.Nil(t, a.day, "a second q goes back to the calendar")
+}
+
+func dayWithInputs(t *testing.T) *dayModel {
+	d := newTestDay(t, 120, 40)
+	require.NoError(t, os.MkdirAll(d.dir, 0o755))
+	for name, content := range map[string]string{
+		"input.txt":         "1\n2\n",
+		"input_example.txt": "1\n",
+		"input_big.txt":     strings.Repeat("123456789\n", 300),
+		"notes.txt":         "not an input",
+	} {
+		require.NoError(t, os.WriteFile(filepath.Join(d.dir, name), []byte(content), 0o644))
+	}
+	return d
+}
+
+func TestInputDialog(t *testing.T) {
+	d := dayWithInputs(t)
+	key(d, "i")
+	require.NotNil(t, d.inputs)
+	var names []string
+	for _, c := range d.inputs.choices {
+		names = append(names, c.name)
+	}
+	assert.Equal(t, []string{"input.txt", "input_example.txt", "input_big.txt", "Browse…"}, names)
+	view := viewOf(d)
+	assert.Contains(t, view, "input.txt  (current)")
+	assert.Contains(t, view, "input_big.txt  2.9 KB")
+
+	key(d, "q")
+	assert.Nil(t, d.inputs, "q closes the dialog")
+	assert.Equal(t, tabPuzzle, d.tab)
+
+	key(d, "i")
+	key(d, "j")
+	key(d, "j")
+	cmd := d.update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	assert.Nil(t, d.inputs)
+	assert.Equal(t, statusMsg{"input: input_big.txt · r runs it", false}, cmd())
+	assert.Contains(t, viewOf(d), "input: input_big.txt")
+
+	defer d.kill()
+	key(d, "2")
+	require.NotNil(t, key(d, "r"))
+	p := d.parts[0]
+	assert.Equal(t, "input_big.txt", p.input)
+	assert.False(t, p.official, "only input.txt is submittable")
+	assert.False(t, p.example)
+	assert.Contains(t, strings.Join(d.logs, "\n"), "run part 1 on input_big.txt")
+
+	// Picking the example from the dialog makes r an example run. The
+	// dialog opens on the current input, input_big.txt: one up is the example.
+	key(d, "i")
+	assert.Equal(t, 2, d.inputs.sel)
+	key(d, "k")
+	d.update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	key(d, "r")
+	assert.True(t, d.parts[0].example)
+	assert.Equal(t, "input_example.txt", d.parts[0].input)
+
+	// Back to the day's own input.
+	key(d, "i")
+	d.inputs.sel = 0
+	d.update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	assert.Empty(t, d.input)
+	key(d, "r")
+	assert.True(t, d.parts[0].official)
+}
+
+func TestInputDialogMissingFile(t *testing.T) {
+	d := dayWithInputs(t)
+	d.input = filepath.Join(t.TempDir(), "gone.txt")
+	assert.Nil(t, d.startRun(0, false, false))
+	assert.Contains(t, strings.Join(d.logs, "\n"), "input "+d.input+" not found")
+	assert.True(t, d.unseen)
+}
+
+func TestInputBrowser(t *testing.T) {
+	d := dayWithInputs(t)
+	elsewhere := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(elsewhere, "huge.txt"), []byte("9\n"), 0o644))
+
+	key(d, "i")
+	d.inputs.sel = len(d.inputs.choices) - 1 // Browse…
+	cmd := d.update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	require.True(t, d.inputs.browsing)
+	d.inputs.picker.CurrentDirectory = elsewhere // navigate there directly
+	cmd = d.inputs.picker.Init()
+	d.update(cmd()) // the directory listing arrives asynchronously
+	assert.Contains(t, viewOf(d), "huge.txt")
+
+	cmd = d.update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	require.NotNil(t, cmd)
+	assert.Nil(t, d.inputs, "selecting a file closes the dialog")
+	assert.Equal(t, filepath.Join(elsewhere, "huge.txt"), d.input)
+
+	// It stays in the list the next time.
+	key(d, "i")
+	assert.Contains(t, viewOf(d), "huge.txt  (current)")
+	key(d, "q")
+
+	// esc in the browser goes back to the list, not up a directory.
+	key(d, "i")
+	d.inputs.sel = len(d.inputs.choices) - 1
+	d.update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	d.update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	require.NotNil(t, d.inputs)
+	assert.False(t, d.inputs.browsing)
 }
 
 func TestKeyNameShiftedLetters(t *testing.T) {

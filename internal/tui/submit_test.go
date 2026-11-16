@@ -53,6 +53,7 @@ func dayWithAnswer(t *testing.T, client *api.Client) *dayModel {
 	d := newDay(t.TempDir(), 2025, 1, client, store)
 	d.resize(100, 30, newStyles(true))
 	d.parts[0].status, d.parts[0].value = partDone, "1234"
+	d.parts[0].input, d.parts[0].official = ownInput, true
 	d.setTab(tabPart1)
 	return d
 }
@@ -116,4 +117,17 @@ func TestSubmitRefusals(t *testing.T) {
 	assert.Contains(t, msg.text, "cooldown")
 	assert.Nil(t, d.confirm)
 	assert.Equal(t, 1, *posts, "the site is not contacted during a cooldown")
+}
+
+func TestSubmitRefusesOtherInputs(t *testing.T) {
+	client, posts := fakeSite(t, "That's the right answer!")
+	d := dayWithAnswer(t, client)
+	d.parts[0].input, d.parts[0].official = "input_big.txt", false
+
+	msg := press(d, "s")().(statusMsg)
+	assert.True(t, msg.err)
+	assert.Contains(t, msg.text, "came from input_big.txt, not your puzzle input")
+	assert.Nil(t, d.confirm)
+	assert.Zero(t, *posts)
+	assert.Contains(t, ansi.Strip(d.view(newStyles(true))), "input_big.txt · not submittable")
 }

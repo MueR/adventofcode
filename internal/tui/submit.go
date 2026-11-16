@@ -46,6 +46,8 @@ func (d *dayModel) requestSubmit(part int) tea.Cmd {
 		return status(fmt.Sprintf("part %d has no answer yet: run it first (r)", part), true)
 	case p.example:
 		return status("that answer came from the example input; run on your input first (r)", true)
+	case !p.official:
+		return status(fmt.Sprintf("that answer came from %s, not your puzzle input: press i and pick input.txt", p.input), true)
 	}
 	if err := d.store.Check(d.year, d.day, part, p.value, d.answers, time.Now()); err != nil {
 		return status(err.Error(), true)
