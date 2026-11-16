@@ -1,0 +1,27 @@
+package main
+
+import (
+	"testing"
+
+	"github.com/MueR/adventofcode/aoc/aoctest"
+)
+
+{{ if .Samples -}}
+var example = {{ goString (index .Samples 0) }}
+{{- else -}}
+var example = ``
+{{- end }}
+
+func TestPart1(t *testing.T) {
+	aoctest.Run(t, part1,
+		aoctest.Example(example, 0),
+		aoctest.Input(nil), // fill in once solved
+	)
+}
+
+func TestPart2(t *testing.T) {
+	aoctest.Run(t, part2,
+		aoctest.Example(example, 0),
+		aoctest.Input(nil),
+	)
+}
