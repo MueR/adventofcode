@@ -1,0 +1,10 @@
+.idea
+.env
+aoc_cookie.txt
+vendor
+.aoc/
+/bin/
+
+# AoC asks not to publish inputs or puzzle text
+input*.txt
+[0-9][0-9][0-9][0-9]/day*/README.md
