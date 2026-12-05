@@ -12,41 +12,40 @@ import (
 func main() { aoc.Run(part1, part2) }
 
 func part1(ctx *aoc.Ctx, input string) any {
-	btns := parseButtons(strings.Split(input, " "))
-	seen := map[int]bool{}
-	sum := 0
-	search(btns, 0, nil, 3, func(v int, path []int) {
-		path = slices.Clone(path) // search reuses path, so freeze it for the frames
-		pressing := panelState{display: v, total: sum, path: path}
-		ctx.FrameFunc(func() string { return renderPanel(btns, pressing) })
-
-		isNew := !seen[v]
-		if isNew {
-			seen[v] = true
-			sum += v
-		}
-		cooked := panelState{display: v, total: sum, path: path, cooking: true, isNew: isNew}
-		ctx.FrameFunc(func() string { return renderPanel(btns, cooked) })
-	})
-	return sum
+	return reachableSum(ctx, parseButtons(strings.Split(input, " ")), 3, 0, 1)
 }
 
 func part2(ctx *aoc.Ctx, input string) any {
-	btns := parseButtons(strings.Split(input, " "))
+	return reachableSum(ctx, parseButtons(strings.Split(input, " ")), 0, 9999, 5)
+}
+
+// reachableSum runs a BFS from 0 and sums every distinct value it reaches.
+// maxPresses caps the number of presses (0: no cap). A press that would push
+// the display above limit does nothing (0: no limit). When visualizing, a frame
+// is sent for every frameEvery expanded values.
+//
+// BFS reaches each value with the fewest presses first, so expanding each
+// value only once still respects the press cap.
+func reachableSum(ctx *aoc.Ctx, btns []Button, maxPresses, limit, frameEvery int) int {
 	seen := map[int]bool{0: true}
 	// found holds every value in discovery order and doubles as the BFS queue:
 	// found[head] is the value being expanded. It only grows, so a frame can
 	// keep a prefix of it without copying.
 	found := []int{0}
+	presses := []int{0} // presses[i]: fewest presses that reach found[i]
 	outcomes := make([]pressOutcome, len(btns))
 	sum, recent := 0, 0
+	viz := ctx.Visualizing()
 	for head := 0; head < len(found); head++ {
-		display := found[head]
+		display, depth := found[head], presses[head]
+		if maxPresses > 0 && depth == maxPresses {
+			continue // counted, but no presses left to go further
+		}
 		for i, b := range btns {
 			next := b.Press(display)
 			switch {
-			case next > 9999:
-				outcomes[i] = tooBig // over four digits is a no-op
+			case limit > 0 && next > limit:
+				outcomes[i] = tooBig // doesn't fit on the display: no-op
 			case seen[next]:
 				outcomes[i] = alreadySeen
 			default:
@@ -54,20 +53,21 @@ func part2(ctx *aoc.Ctx, input string) any {
 				seen[next] = true
 				sum += next
 				found = append(found, next)
+				presses = append(presses, depth+1)
 			}
 		}
-		if head%bfsFrameEvery == 0 || head == len(found)-1 {
-			st := bfsState{display, sum, slices.Clone(outcomes), found, recent, len(found) - head - 1}
+		if viz && (head%frameEvery == 0 || head == len(found)-1) {
+			st := bfsState{
+				display: display, presses: depth, maxPress: maxPresses, limit: limit,
+				total: sum, outcomes: slices.Clone(outcomes),
+				found: found, recent: recent, queued: len(found) - head - 1,
+			}
 			recent = len(found)
 			ctx.FrameFunc(func() string { return renderBFS(btns, st) })
 		}
 	}
 	return sum
 }
-
-// bfsFrameEvery sends a part 2 frame for every this many expanded values,
-// keeping the animation around a minute.
-const bfsFrameEvery = 5
 
 type Operation uint8
 
@@ -145,16 +145,4 @@ func parseButtons(buttons []string) []Button {
 		retVal[i].Label = btn
 	}
 	return retVal
-}
-
-// search visits every display value reachable in at most maxDepth presses,
-// along with the indices of the buttons pressed to get there.
-func search(btns []Button, display int, path []int, maxDepth int, visit func(display int, path []int)) {
-	visit(display, path)
-	if len(path) == maxDepth {
-		return
-	}
-	for i, b := range btns {
-		search(btns, b.Press(display), append(path, i), maxDepth, visit)
-	}
 }

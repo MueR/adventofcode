@@ -8,10 +8,10 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// Visualizations: an alarm-clock style running total above a microwave panel.
-//
-// Part 1: the last pressed button lights up red. Every sequence ends with
-// COOK, which is when its value is added to the total (if it is new).
+// Visualization for both parts: an alarm-clock style running total above a
+// microwave panel, next to a map of 0-9999. One frame shows one value being
+// expanded by the BFS: every button is pressed on it, and each lights up by
+// what that press did. COOK lights up when the value turned up something new.
 
 var (
 	red      = lipgloss.Color("#ff3b30")
@@ -38,9 +38,9 @@ var (
 		Foreground(lipgloss.Color("#e8eaed")).
 		Width(10).
 		Align(lipgloss.Center)
-	// inSequence marks buttons pressed earlier in the current sequence.
-	inSequence = button.BorderForeground(red)
-	pressed    = button.BorderForeground(red).
+	// outlined marks a button whose press reached an already found value.
+	outlined = button.BorderForeground(red)
+	pressed  = button.BorderForeground(red).
 			Foreground(lipgloss.Color("#ffffff")).
 			Background(lipgloss.Color("#c62828")).
 			Bold(true)
@@ -102,56 +102,6 @@ func bigNumber(n int) string {
 	return strings.Join(lines, "\n")
 }
 
-// panelState is everything one frame shows.
-type panelState struct {
-	display int   // value on the microwave screen
-	total   int   // running sum of distinct cooked values
-	path    []int // indices of the buttons pressed in this sequence
-	cooking bool  // COOK was pressed: the sequence is finished and counted
-	isNew   bool  // with cooking: display had not been cooked before
-}
-
-// renderPanel draws one part 1 frame: the running total of distinct values,
-// then the microwave with its screen, keypad and COOK button. While pressing,
-// the last pressed button is lit; once cooking, the COOK button is.
-func renderPanel(btns []Button, st panelState) string {
-	last := -1
-	used := map[int]bool{}
-	labels := make([]string, len(st.path))
-	for i, b := range st.path {
-		used[b] = true
-		labels[i] = "[" + btns[b].Label + "]"
-	}
-	if len(st.path) > 0 && !st.cooking {
-		last = st.path[len(st.path)-1]
-	}
-
-	scr, status := screen, " "
-	if st.cooking {
-		scr = cookingScreen
-		if st.isNew {
-			status = ledOn.Render(fmt.Sprintf("+%d  new value!", st.display))
-		} else {
-			status = caption.Render(fmt.Sprintf("%d was already counted", st.display))
-		}
-	}
-	sequence := "no buttons pressed"
-	if len(labels) > 0 {
-		sequence = strings.Join(labels, "")
-	}
-
-	keyStyle := func(i int) lipgloss.Style {
-		switch {
-		case i == last:
-			return pressed
-		case used[i]:
-			return inSequence
-		}
-		return button
-	}
-	return withTotal(st.total, microwave(btns, keyStyle, st.cooking, scr, st.display, caption.Render(sequence), status))
-}
-
 // microwave draws the panel: screen, info lines, keypad and a full-width COOK
 // button. keyStyle picks the style of each button by index.
 func microwave(btns []Button, keyStyle func(i int) lipgloss.Style, cooking bool, scr lipgloss.Style, display int, info ...string) string {
@@ -188,22 +138,21 @@ func withTotal(total int, body string) string {
 	)
 }
 
-// Part 2: one frame shows one value being expanded by the BFS. Every button is
-// pressed on it, and each lights up by what that press did. Next to the panel a
-// braille map of 0-9999 fills up as values are discovered.
-
 // pressOutcome is what pressing a button on the expanded value did.
 type pressOutcome uint8
 
 const (
 	discovered  pressOutcome = iota // reached a value not seen before
 	alreadySeen                     // reached a value found earlier
-	tooBig                          // would exceed four digits: no effect
+	tooBig                          // would exceed the display limit: no effect
 )
 
-// bfsState is everything one part 2 frame shows.
+// bfsState is everything one frame shows.
 type bfsState struct {
 	display  int            // value being expanded
+	presses  int            // fewest presses that reach display
+	maxPress int            // press limit, 0 for none
+	limit    int            // largest value the display can show, 0 for no limit
 	total    int            // running sum of distinct values found
 	outcomes []pressOutcome // per button, what pressing it on display did
 	found    []int          // every value found so far, in discovery order
@@ -235,7 +184,7 @@ func renderBFS(btns []Button, st bfsState) string {
 		case discovered:
 			return pressed
 		case alreadySeen:
-			return inSequence
+			return outlined
 		}
 		return noEffect
 	}
@@ -243,9 +192,16 @@ func renderBFS(btns []Button, st bfsState) string {
 	if counts[discovered] > 0 {
 		scr = cookingScreen
 	}
-	info := caption.Render(fmt.Sprintf("%d found · %d queued", len(st.found), st.queued))
-	status := ledOn.Render(fmt.Sprintf("+%d new", counts[discovered])) +
-		caption.Render(fmt.Sprintf(" · %d seen · %d over 9999", counts[alreadySeen], counts[tooBig]))
+	presses := fmt.Sprintf("%d presses", st.presses)
+	if st.maxPress > 0 {
+		presses = fmt.Sprintf("presses %d/%d", st.presses, st.maxPress)
+	}
+	info := caption.Render(fmt.Sprintf("%s · %d found · %d queued", presses, len(st.found), st.queued))
+	rest := fmt.Sprintf(" · %d seen", counts[alreadySeen])
+	if st.limit > 0 {
+		rest += fmt.Sprintf(" · %d over %d", counts[tooBig], st.limit)
+	}
+	status := ledOn.Render(fmt.Sprintf("+%d new", counts[discovered])) + caption.Render(rest)
 
 	panel := microwave(btns, keyStyle, counts[discovered] > 0, scr, st.display, info, status)
 	return withTotal(st.total, lipgloss.JoinHorizontal(lipgloss.Center, panel, "  ", valueMap(st)))
@@ -253,7 +209,8 @@ func renderBFS(btns []Button, st bfsState) string {
 
 // valueMap draws 0-9999 as a 100×100 dot grid (row = value/100, column =
 // value%100) in braille, 2×4 dots per character. Recently found values are
-// bright, older ones dim, and the value being expanded is green.
+// bright, older ones dim, and the value being expanded is green. Values above
+// 9999 (possible without a display limit) are left off.
 func valueMap(st bfsState) string {
 	const side, cols, rows = 100, 50, 25
 	var bits [rows][cols]rune
@@ -261,6 +218,9 @@ func valueMap(st bfsState) string {
 	// braille dot bit for each position inside a 2×4 cell, indexed [y][x]
 	dot := [4][2]rune{{0x01, 0x08}, {0x02, 0x10}, {0x04, 0x20}, {0x40, 0x80}}
 	mark := func(v, c int) {
+		if v >= side*side {
+			return
+		}
 		x, y := v%side, v/side
 		bits[y/4][x/2] |= dot[y%4][x%2]
 		class[y/4][x/2] = max(class[y/4][x/2], c)

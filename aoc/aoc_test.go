@@ -20,6 +20,14 @@ func TestNilCtx(t *testing.T) {
 	assert.True(t, Example().Example())
 }
 
+func TestVisualizing(t *testing.T) {
+	var nilCtx *Ctx
+	assert.False(t, nilCtx.Visualizing())
+	assert.False(t, Example().Visualizing())
+	assert.False(t, (&Ctx{}).Visualizing(), "plain mode: no emitter")
+	assert.True(t, (&Ctx{emit: func(Event) {}}).Visualizing())
+}
+
 func TestFrameThrottle(t *testing.T) {
 	frames, renders := 0, 0
 	c := &Ctx{emit: func(e Event) {

@@ -87,6 +87,11 @@ func (c *Ctx) Part() int {
 // when the example uses different parameters than the real input (grid size, step count).
 func (c *Ctx) Example() bool { return c != nil && c.example }
 
+// Visualizing reports whether frames are sent anywhere, i.e. the solution runs
+// under the TUI. Guard visualization bookkeeping with it so plain runs, tests
+// and benchmarks don't pay for frames nobody sees.
+func (c *Ctx) Visualizing() bool { return c != nil && c.emit != nil }
+
 // Logf writes a log line: to the TUI in -json mode, to stderr in plain mode.
 func (c *Ctx) Logf(format string, args ...any) {
 	if c == nil {
