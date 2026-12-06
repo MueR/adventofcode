@@ -59,6 +59,75 @@ func TestBFSMulti(t *testing.T) {
 	assert.Equal(t, 1, r.Dist[geom.P(7, 3)])
 }
 
+func TestBFSOrder(t *testing.T) {
+	g := grid.Parse(maze)
+	start, _ := grid.Find(g, 'S')
+	end, _ := grid.Find(g, 'E')
+	r := BFS(start, open(g), nil)
+	require.Len(t, r.Order, len(r.Dist), "every reached node once")
+	assert.Equal(t, start, r.Order[0])
+	assert.Equal(t, end, r.Order[len(r.Order)-1], "E is the farthest cell")
+	for i := 1; i < len(r.Order); i++ {
+		assert.LessOrEqual(t, r.Dist[r.Order[i-1]], r.Dist[r.Order[i]], "order is nearest first")
+	}
+}
+
+func TestFrontier(t *testing.T) {
+	// numbers reachable from 1 by doubling or adding 3, at most 2 steps
+	f := NewFrontier(1, 1)
+	var yielded []int
+	newCount, seenCount := 0, 0
+	for n, depth := range f.All() {
+		yielded = append(yielded, n)
+		if depth == 2 {
+			continue
+		}
+		for _, m := range []int{n * 2, n + 3} {
+			if f.Add(n, m) {
+				newCount++
+			} else {
+				seenCount++
+			}
+		}
+	}
+	// 1 -> 2,4; 2 -> 4(seen),5; 4 -> 8,7
+	assert.Equal(t, []int{1, 2, 4, 5, 8, 7}, yielded, "duplicate start kept once, nearest first")
+	assert.Equal(t, yielded, f.Order())
+	assert.Equal(t, 5, newCount)
+	assert.Equal(t, 1, seenCount)
+	assert.Zero(t, f.Pending())
+
+	d, ok := f.Dist(7)
+	assert.True(t, ok)
+	assert.Equal(t, 2, d)
+	assert.False(t, f.Seen(6))
+	assert.Equal(t, []int{1, 4, 7}, f.Result().Path(7))
+}
+
+func TestFrontierOrderIsStable(t *testing.T) {
+	f := NewFrontier(0)
+	snapshot := f.Order()
+	snapshot = append(snapshot, 99) // must not reach into f
+	f.Add(0, 1)
+	assert.Equal(t, []int{0, 1}, f.Order())
+	assert.Equal(t, []int{0, 99}, snapshot)
+}
+
+func TestFrontierStopEarly(t *testing.T) {
+	f := NewFrontier(0)
+	for n := range f.All() {
+		f.Add(n, n+1)
+		if n == 2 {
+			break
+		}
+	}
+	assert.Equal(t, 1, f.Pending(), "3 is discovered but not yielded")
+	for n := range f.All() {
+		assert.Equal(t, 3, n, "resumes where it stopped")
+		break
+	}
+}
+
 func TestDijkstraAndAStar(t *testing.T) {
 	g := grid.Parse(maze)
 	start, _ := grid.Find(g, 'S')
@@ -70,6 +139,7 @@ func TestDijkstraAndAStar(t *testing.T) {
 	assert.Equal(t, 15, d.Cost())
 	assert.Equal(t, 15, a.Cost())
 	assert.Less(t, len(a.Dist), len(d.Dist)+1, "A* settles no more nodes than Dijkstra")
+	assert.Len(t, d.Order, len(d.Dist), "every settled node once")
 
 	// Weighted: walking forward costs 1, turning costs 1000 (the reindeer maze).
 	turnsCost := func(p geom.Pose) iter.Seq2[geom.Pose, int] {

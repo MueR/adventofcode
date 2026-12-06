@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/MueR/adventofcode/pkg/geom"
+	"github.com/MueR/adventofcode/pkg/search"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,7 +16,7 @@ var exampleAnchors = [3]anchor{{1, geom.P(11, 20)}, {2, geom.P(10, 22)}, {3, geo
 func TestRenderWave(t *testing.T) {
 	adj := parseWires(example)
 	lay := layout(adj)
-	_, dist := bfs(adj, 1, 2, 3, 4, 5, 7, 8, 9) // the border: all but 6
+	dist := search.BFSMulti([]int{1, 2, 3, 4, 5, 7, 8, 9}, neighbours(adj), nil).Dist // the border: all but 6
 
 	t.Run("mid-flood", func(t *testing.T) {
 		frame := ansi.Strip(renderWave(lay, wave{title: "BORDER FLOOD", dist: dist, depth: 0, maxDepth: 1}))

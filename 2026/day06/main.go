@@ -2,11 +2,14 @@ package main
 
 import (
 	"fmt"
+	"iter"
+	"maps"
 	"math"
 
 	"github.com/MueR/adventofcode/aoc"
 	"github.com/MueR/adventofcode/pkg/geom"
 	"github.com/MueR/adventofcode/pkg/parse"
+	"github.com/MueR/adventofcode/pkg/search"
 )
 
 func main() { aoc.Run(part1, part2) }
@@ -57,22 +60,8 @@ func parseWires(input string) map[int]map[int]bool {
 	return adj
 }
 
-func bfs(adj map[int]map[int]bool, starts ...int) (order []int, dist map[int]int) {
-	dist = make(map[int]int, len(adj))
-	for _, s := range starts {
-		dist[s] = 0
-	}
-	order = append(make([]int, 0, len(adj)), starts...)
-	for head := 0; head < len(order); head++ {
-		cur := order[head]
-		for nb := range adj[cur] {
-			if _, ok := dist[nb]; !ok {
-				dist[nb] = dist[cur] + 1
-				order = append(order, nb)
-			}
-		}
-	}
-	return order, dist
+func neighbours(adj map[int]map[int]bool) func(int) iter.Seq[int] {
+	return func(id int) iter.Seq[int] { return maps.Keys(adj[id]) }
 }
 
 func middle(ctx *aoc.Ctx, adj map[int]map[int]bool) int {
@@ -82,10 +71,10 @@ func middle(ctx *aoc.Ctx, adj map[int]map[int]bool) int {
 			border = append(border, id)
 		}
 	}
-	order, dist := bfs(adj, border...)
-	centre := order[len(order)-1]
+	flood := search.BFSMulti(border, neighbours(adj), nil)
+	centre := flood.Order[len(flood.Order)-1]
 	if ctx.Visualizing() {
-		animateFlood(ctx, layout(adj), dist, centre)
+		animateFlood(ctx, layout(adj), flood.Dist, centre)
 	}
 	return centre
 }
@@ -114,11 +103,11 @@ func layout(adj map[int]map[int]bool) gridLayout {
 	}
 	lay := gridLayout{pos: make(map[int]geom.Point, len(adj)), side: side}
 	lay.corners[0] = corners[0]
-	_, lay.dist[0] = bfs(adj, corners[0])
+	lay.dist[0] = search.BFS(corners[0], neighbours(adj), nil).Dist
 	for _, c := range corners[1:] {
 		if lay.dist[0][c] == n {
 			lay.corners[1] = c
-			_, lay.dist[1] = bfs(adj, c)
+			lay.dist[1] = search.BFS(c, neighbours(adj), nil).Dist
 			break
 		}
 	}

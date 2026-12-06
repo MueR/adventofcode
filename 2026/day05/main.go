@@ -7,6 +7,7 @@ import (
 
 	"github.com/MueR/adventofcode/aoc"
 	"github.com/MueR/adventofcode/pkg/parse"
+	"github.com/MueR/adventofcode/pkg/search"
 )
 
 func main() { aoc.Run(part1, part2) }
@@ -27,17 +28,12 @@ func part2(ctx *aoc.Ctx, input string) any {
 // BFS reaches each value with the fewest presses first, so expanding each
 // value only once still respects the press cap.
 func reachableSum(ctx *aoc.Ctx, btns []Button, maxPresses, limit, frameEvery int) int {
-	seen := map[int]bool{0: true}
-	// found holds every value in discovery order and doubles as the BFS queue:
-	// found[head] is the value being expanded. It only grows, so a frame can
-	// keep a prefix of it without copying.
-	found := []int{0}
-	presses := []int{0} // presses[i]: fewest presses that reach found[i]
+	f := search.NewFrontier(0)
 	outcomes := make([]pressOutcome, len(btns))
-	sum, recent := 0, 0
+	sum, recent, expanded := 0, 0, 0
 	viz := ctx.Visualizing()
-	for head := 0; head < len(found); head++ {
-		display, depth := found[head], presses[head]
+	for display, depth := range f.All() {
+		expanded++
 		if maxPresses > 0 && depth == maxPresses {
 			continue // counted, but no presses left to go further
 		}
@@ -46,21 +42,20 @@ func reachableSum(ctx *aoc.Ctx, btns []Button, maxPresses, limit, frameEvery int
 			switch {
 			case limit > 0 && next > limit:
 				outcomes[i] = tooBig // doesn't fit on the display: no-op
-			case seen[next]:
+			case !f.Add(display, next):
 				outcomes[i] = alreadySeen
 			default:
 				outcomes[i] = discovered
-				seen[next] = true
 				sum += next
-				found = append(found, next)
-				presses = append(presses, depth+1)
 			}
 		}
-		if viz && (head%frameEvery == 0 || head == len(found)-1) {
+		if viz && ((expanded-1)%frameEvery == 0 || f.Pending() == 0) {
+			// Order only grows, so a frame keeps it without copying.
+			found := f.Order()
 			st := bfsState{
 				display: display, presses: depth, maxPress: maxPresses, limit: limit,
 				total: sum, outcomes: slices.Clone(outcomes),
-				found: found, recent: recent, queued: len(found) - head - 1,
+				found: found, recent: recent, queued: f.Pending(),
 			}
 			recent = len(found)
 			ctx.FrameFunc(func() string { return renderBFS(btns, st) })
