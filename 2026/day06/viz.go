@@ -51,30 +51,30 @@ func gradient(n int) []lipgloss.Style {
 	return styles
 }
 
-func drawGrid(side int, at map[int]geom.Point, look func(id int) (rune, int), styles []lipgloss.Style) string {
-	glyph := make([][]rune, side)
-	class := make([][]int, side)
-	for r := range side {
-		glyph[r] = []rune(strings.Repeat(" ", side))
-		class[r] = make([]int, side)
+func drawGrid(w, h int, at map[int]geom.Point, look func(id int) (rune, int), styles []lipgloss.Style) string {
+	glyph := make([][]rune, h)
+	class := make([][]int, h)
+	for r := range h {
+		glyph[r] = []rune(strings.Repeat(" ", w))
+		class[r] = make([]int, w)
 	}
 	for id, p := range at {
 		glyph[p.Y][p.X], class[p.Y][p.X] = look(id)
 	}
-	lines := make([]string, side)
-	for r := range side {
+	lines := make([]string, h)
+	for r := range h {
 		var b strings.Builder
-		for c := 0; c < side; {
+		for c := 0; c < w; {
 			var run strings.Builder
 			end := c
-			for ; end < side && class[r][end] == class[r][c]; end++ {
+			for ; end < w && class[r][end] == class[r][c]; end++ {
 				if end > c {
 					run.WriteByte(' ')
 				}
 				run.WriteRune(glyph[r][end])
 			}
 			b.WriteString(styles[class[r][c]].Render(run.String()))
-			if end < side {
+			if end < w {
 				b.WriteByte(' ')
 			}
 			c = end
@@ -116,7 +116,7 @@ func renderWave(lay gridLayout, w wave) string {
 	parts := []string{
 		heading.Render(w.title),
 		caption.Render(fmt.Sprintf("distance %d/%d · %d/%d lights reached", w.depth, w.maxDepth, lit, len(w.dist))),
-		drawGrid(lay.side, lay.pos, look, styles),
+		drawGrid(lay.w, lay.h, lay.pos, look, styles),
 	}
 	if w.status != "" {
 		parts = append(parts, w.status)
@@ -142,7 +142,7 @@ func animateFlood(ctx *aoc.Ctx, lay gridLayout, dist map[int]int, centre int) {
 }
 
 func animateLayout(ctx *aoc.Ctx, lay gridLayout, t transform, anchors [3]anchor, target int, answer string) {
-	maxDepth := 2 * (lay.side - 1)
+	maxDepth := lay.w - 1 + lay.h - 1
 	for i, name := range []string{"A", "B"} {
 		title := fmt.Sprintf("SWEEP FROM CORNER %s (light %d)", name, lay.corners[i])
 		status := caption.Render("distance from A = column + row")
@@ -199,14 +199,15 @@ func renderPlaced(lay gridLayout, t transform, anchors [3]anchor, target int, an
 			caption.Render("the anchors don't describe a rotation or flip; no world view") + "\n" +
 			gold.Render(fmt.Sprintf("★ light %d at %s", target, answer))
 	}
-	n := lay.side - 1
 	screen := make(map[int]geom.Point, len(lay.pos))
-	minX, minY := 0, 0
+	minX, minY, maxX, maxY := 0, 0, 0, 0
 	for id, g := range lay.pos {
 		p := ex.Scale(g.X).Add(ey.Scale(g.Y))
 		screen[id] = p
 		minX, minY = min(minX, p.X), min(minY, p.Y)
+		maxX, maxY = max(maxX, p.X), max(maxY, p.Y)
 	}
+	w, h := maxX-minX+1, maxY-minY+1
 	var topLeft, bottomRight int
 	for id, p := range screen {
 		p = p.Sub(geom.P(minX, minY))
@@ -214,7 +215,7 @@ func renderPlaced(lay gridLayout, t transform, anchors [3]anchor, target int, an
 		switch p {
 		case geom.P(0, 0):
 			topLeft = id
-		case geom.P(n, n):
+		case geom.P(w-1, h-1):
 			bottomRight = id
 		}
 	}
@@ -247,7 +248,7 @@ func renderPlaced(lay gridLayout, t transform, anchors [3]anchor, target int, an
 		heading.Render("PLACED IN THE WORLD"),
 		caption.Render(fmt.Sprintf("columns run %s, rows run %s%s · spacing %s",
 			axisName(ex), axisName(ey), mirrored, t.spacing())),
-		drawGrid(lay.side, screen, look, baseStyles),
+		drawGrid(w, h, screen, look, baseStyles),
 		caption.Render(fmt.Sprintf("top-left %s · bottom-right %s",
 			t.world(lay.pos[topLeft]), t.world(lay.pos[bottomRight]))),
 		teal.Render("anchors: "+strings.Join(pins, " · ")),

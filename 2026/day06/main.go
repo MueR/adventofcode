@@ -3,12 +3,9 @@ package main
 import (
 	"fmt"
 	"iter"
-	"maps"
-	"math"
 
 	"github.com/MueR/adventofcode/aoc"
 	"github.com/MueR/adventofcode/pkg/geom"
-	"github.com/MueR/adventofcode/pkg/parse"
 	"github.com/MueR/adventofcode/pkg/search"
 )
 
@@ -39,78 +36,147 @@ func part2(ctx *aoc.Ctx, input string) any {
 	return answer
 }
 
-func parseWires(input string) map[int]map[int]bool {
-	adj := map[int]map[int]bool{}
-	link := func(a, b int) {
-		if adj[a] == nil {
-			adj[a] = map[int]bool{}
+type wires struct {
+	nb    [][4]int32 // up to 4 neighbours per light
+	deg   []uint8    // wires per light; 0 means no such light
+	count int        // lights with at least one wire
+}
+
+func parseWires(input string) *wires {
+	w := &wires{}
+	head, num, inNum, first := 0, 0, false, true
+	for i := 0; i <= len(input); i++ {
+		c := byte('\n')
+		if i < len(input) {
+			c = input[i]
 		}
-		adj[a][b] = true
-	}
-	for _, line := range parse.Lines(input) {
-		ids := parse.UInts(line)
-		if len(ids) == 0 {
+		if c >= '0' && c <= '9' {
+			num, inNum = num*10+int(c-'0'), true
 			continue
 		}
-		for _, o := range ids[1:] {
-			link(ids[0], o)
-			link(o, ids[0])
+		if inNum {
+			if first {
+				head, first = num, false
+			} else {
+				w.add(head, num)
+				w.add(num, head)
+			}
+			num, inNum = 0, false
+		}
+		if c == '\n' {
+			first = true
 		}
 	}
-	return adj
+	return w
 }
 
-func neighbours(adj map[int]map[int]bool) func(int) iter.Seq[int] {
-	return func(id int) iter.Seq[int] { return maps.Keys(adj[id]) }
-}
-
-func middle(ctx *aoc.Ctx, adj map[int]map[int]bool) int {
-	var border []int
-	for id, nb := range adj {
-		if len(nb) < 4 {
-			border = append(border, id)
+func (w *wires) add(a, b int) {
+	if a >= len(w.nb) {
+		n := max(a+1, 2*len(w.nb), 1024)
+		w.nb = append(w.nb, make([][4]int32, n-len(w.nb))...)
+		w.deg = append(w.deg, make([]uint8, n-len(w.deg))...)
+	}
+	d := w.deg[a]
+	for _, o := range w.nb[a][:d] {
+		if int(o) == b {
+			return
 		}
 	}
-	flood := search.BFSMulti(border, neighbours(adj), nil)
-	centre := flood.Order[len(flood.Order)-1]
+	if d == 4 {
+		panic(fmt.Sprintf("light %d has more than 4 wires", a))
+	}
+	if d == 0 {
+		w.count++
+	}
+	w.nb[a][d] = int32(b)
+	w.deg[a]++
+}
+
+// lights yields every light ID with its number of wires.
+func (w *wires) lights() iter.Seq2[int, int] {
+	return func(yield func(int, int) bool) {
+		for id, d := range w.deg {
+			if d > 0 && !yield(id, int(d)) {
+				return
+			}
+		}
+	}
+}
+
+func neighbours(w *wires) func(int) iter.Seq[int] {
+	return func(id int) iter.Seq[int] {
+		return func(yield func(int) bool) {
+			if id >= len(w.deg) {
+				return
+			}
+			for _, o := range w.nb[id][:w.deg[id]] {
+				if !yield(int(o)) {
+					return
+				}
+			}
+		}
+	}
+}
+
+func middle(ctx *aoc.Ctx, adj *wires) int {
+	lay := layout(adj)
+	if lay.w%2 == 0 || lay.h%2 == 0 {
+		panic(fmt.Sprintf("a %dx%d grid has no single middle light", lay.w, lay.h))
+	}
+	mid := geom.P((lay.w-1)/2, (lay.h-1)/2)
+	centre := 0
+	for id, p := range lay.pos {
+		if p == mid {
+			centre = id
+			break
+		}
+	}
 	if ctx.Visualizing() {
-		animateFlood(ctx, layout(adj), flood.Dist, centre)
+		var border []int
+		for id, deg := range adj.lights() {
+			if deg < 4 {
+				border = append(border, id)
+			}
+		}
+		animateFlood(ctx, lay, search.BFSMulti(border, neighbours(adj), nil).Dist, centre)
 	}
 	return centre
 }
 
 type gridLayout struct {
 	pos     map[int]geom.Point // light ID
-	side    int                // lights per row
-	corners [2]int             // corner A at (0,0), corner B at (side-1,0)
+	w, h    int                // lights per row, lights per column
+	corners [2]int             // corner A at (0,0), corner B at (w-1,0)
 	dist    [2]map[int]int     // wire distance from corner A and from corner B
 }
 
-func layout(adj map[int]map[int]bool) gridLayout {
-	side := int(math.Round(math.Sqrt(float64(len(adj)))))
-	if side*side != len(adj) {
-		panic(fmt.Sprintf("%d lights is not a square grid", len(adj)))
-	}
-	n := side - 1
+func layout(adj *wires) gridLayout {
 	var corners []int
-	for id, nb := range adj {
-		if len(nb) == 2 {
+	for id, deg := range adj.lights() {
+		if deg == 2 {
 			corners = append(corners, id)
 		}
 	}
 	if len(corners) != 4 {
 		panic(fmt.Sprintf("expected 4 corners, found %d", len(corners)))
 	}
-	lay := gridLayout{pos: make(map[int]geom.Point, len(adj)), side: side}
+	lay := gridLayout{pos: make(map[int]geom.Point, adj.count)}
 	lay.corners[0] = corners[0]
 	lay.dist[0] = search.BFS(corners[0], neighbours(adj), nil).Dist
-	for _, c := range corners[1:] {
-		if lay.dist[0][c] == n {
+	// the nearest other corner shares a side with A; the opposite one is always farther
+	lay.corners[1] = corners[1]
+	for _, c := range corners[2:] {
+		if lay.dist[0][c] < lay.dist[0][lay.corners[1]] {
 			lay.corners[1] = c
-			lay.dist[1] = search.BFS(c, neighbours(adj), nil).Dist
-			break
 		}
 	}
+	n := lay.dist[0][lay.corners[1]]
+	lay.w = n + 1
+	lay.h = adj.count / lay.w
+	if lay.w*lay.h != adj.count {
+		panic(fmt.Sprintf("%d lights don't fill a %d-wide grid", adj.count, lay.w))
+	}
+	lay.dist[1] = search.BFS(lay.corners[1], neighbours(adj), nil).Dist
 	for id, dA := range lay.dist[0] {
 		dB := lay.dist[1][id]
 		lay.pos[id] = geom.P((dA-dB+n)/2, (dA+dB-n)/2)
