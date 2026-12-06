@@ -64,12 +64,11 @@ type Ctx struct {
 	emit    func(Event) // nil: plain mode
 	logOut  io.Writer   // plain mode log destination; nil: silent
 
-	animate bool // pace frames instead of dropping them
+	animate bool // animated run: frames are sent, paced at 30 fps
 
 	mu        sync.Mutex
 	lastFrame time.Time
 	lastProg  time.Time
-	pending   func() string // newest throttled frame, sent when the part ends
 }
 
 // Example returns a silent Ctx that reports Example() == true, for use in tests.
@@ -88,9 +87,9 @@ func (c *Ctx) Part() int {
 func (c *Ctx) Example() bool { return c != nil && c.example }
 
 // Visualizing reports whether frames are sent anywhere, i.e. the solution runs
-// under the TUI. Guard visualization bookkeeping with it so plain runs, tests
-// and benchmarks don't pay for frames nobody sees.
-func (c *Ctx) Visualizing() bool { return c != nil && c.emit != nil }
+// animated under the TUI (R / E). Guard visualization bookkeeping with it so
+// normal runs, tests and benchmarks don't pay for frames nobody sees.
+func (c *Ctx) Visualizing() bool { return c != nil && c.emit != nil && c.animate }
 
 // Logf writes a log line: to the TUI in -json mode, to stderr in plain mode.
 func (c *Ctx) Logf(format string, args ...any) {
@@ -106,53 +105,32 @@ func (c *Ctx) Logf(format string, args ...any) {
 	}
 }
 
-// Frame publishes a visualization frame (typically a rendered grid). Outside
-// the TUI it does nothing, so calling it in a hot loop is cheap.
+// Frame publishes a visualization frame (typically a rendered grid). It only
+// does something in an animated run (-animate, R / E in the TUI), where every
+// frame is sent and paced at FrameInterval, playing the run back at 30 fps
+// (timings are then meaningless). Anywhere else it does nothing, so calling it
+// in a hot loop is cheap.
 //
-// Normally frames are throttled to FrameInterval: frames in between are
-// dropped, and the newest dropped one is sent when the part finishes, so the
-// final state always shows. In an animated run (-animate) nothing is dropped:
-// Frame waits for the next slot instead, playing the run back at 30 fps
-// (timings are then meaningless).
-//
-// Use FrameFunc to avoid building the string for frames that are dropped.
+// Use FrameFunc to avoid building the string when no frame is sent.
 func (c *Ctx) Frame(frame string) {
 	c.FrameFunc(func() string { return frame })
 }
 
-// FrameFunc is Frame, but only calls render when the frame will actually be
-// sent. A dropped frame's render may be called when the part finishes, so it
-// then draws the final state.
+// FrameFunc is Frame, but only calls render when the frame is actually sent.
 func (c *Ctx) FrameFunc(render func() string) {
-	if c == nil || c.emit == nil {
+	if !c.Visualizing() {
 		return
 	}
 	c.mu.Lock()
 	wait := time.Until(c.lastFrame.Add(FrameInterval))
-	if wait > 0 && !c.animate {
-		c.pending = render
-		c.mu.Unlock()
-		return
-	}
 	c.mu.Unlock()
 	if wait > 0 {
 		time.Sleep(wait)
 	}
 	c.mu.Lock()
-	c.lastFrame, c.pending = time.Now(), nil
+	c.lastFrame = time.Now()
 	c.mu.Unlock()
 	c.emit(Event{T: EventFrame, Part: c.part, Frame: render()})
-}
-
-// flush sends the newest dropped frame, if any.
-func (c *Ctx) flush() {
-	c.mu.Lock()
-	render := c.pending
-	c.pending = nil
-	c.mu.Unlock()
-	if render != nil {
-		c.emit(Event{T: EventFrame, Part: c.part, Frame: render()})
-	}
 }
 
 // Progress reports how far a long-running part is. Throttled like Frame.
@@ -180,7 +158,7 @@ func (c *Ctx) Progress(cur, total int) {
 //	-input F    input file (default: input.txt next to the calling source file)
 //	-example    set Ctx.Example() for this run
 //	-json       emit JSON events on stdout instead of plain text
-//	-animate    with -json: pace frames at 30 fps instead of dropping them
+//	-animate    with -json: send visualization frames, paced at 30 fps
 func Run(part1, part2 Part) {
 	_, caller, _, _ := runtime.Caller(1)
 
@@ -189,7 +167,7 @@ func Run(part1, part2 Part) {
 	inputPath := fs.String("input", "", "input file (default: input.txt next to main.go)")
 	example := fs.Bool("example", false, "treat the input as example input")
 	jsonOut := fs.Bool("json", false, "emit JSON events on stdout")
-	animate := fs.Bool("animate", false, "pace frames instead of dropping them (timings become meaningless)")
+	animate := fs.Bool("animate", false, "send visualization frames, paced at 30 fps (timings become meaningless)")
 	_ = fs.Parse(os.Args[1:])
 
 	r := runner{example: *example, animate: *animate}
@@ -247,9 +225,6 @@ func (r runner) run(n int, p Part, input string) (ok bool) {
 	}()
 	value := p(ctx, input)
 	took := time.Since(start)
-	if r.emit != nil {
-		ctx.flush() // after timing: rendering the last frame is not the solution's cost
-	}
 
 	if r.emit != nil {
 		r.emit(Event{T: EventResult, Part: n, Value: fmt.Sprint(value), NS: took.Nanoseconds()})

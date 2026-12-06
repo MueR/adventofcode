@@ -25,49 +25,29 @@ func TestVisualizing(t *testing.T) {
 	assert.False(t, nilCtx.Visualizing())
 	assert.False(t, Example().Visualizing())
 	assert.False(t, (&Ctx{}).Visualizing(), "plain mode: no emitter")
-	assert.True(t, (&Ctx{emit: func(Event) {}}).Visualizing())
+	assert.False(t, (&Ctx{emit: func(Event) {}}).Visualizing(), "normal TUI run (r)")
+	assert.True(t, (&Ctx{emit: func(Event) {}, animate: true}).Visualizing(), "animated TUI run (R)")
 }
 
-func TestFrameThrottle(t *testing.T) {
-	frames, renders := 0, 0
-	c := &Ctx{emit: func(e Event) {
-		if e.T == EventFrame {
-			frames++
-		}
-	}}
+func TestNoFramesUnlessAnimated(t *testing.T) {
+	events, renders := 0, 0
+	c := &Ctx{emit: func(Event) { events++ }}
 	for range 1000 {
 		c.FrameFunc(func() string { renders++; return "" })
 	}
-	assert.Equal(t, 1, frames)
-	assert.Equal(t, 1, renders, "throttled frames must not be rendered")
-
-	c.flush()
-	assert.Equal(t, 2, frames, "the newest dropped frame is sent at the end")
-	assert.Equal(t, 2, renders)
-	c.flush()
-	assert.Equal(t, 2, frames, "a frame is flushed once")
-}
-
-func TestFlushRendersFinalState(t *testing.T) {
-	var got []string
-	c := &Ctx{emit: func(e Event) { got = append(got, e.Frame) }}
-	state := 0
-	for range 100 {
-		state++
-		c.FrameFunc(func() string { return fmt.Sprint(state) })
-	}
-	c.flush()
-	assert.Equal(t, []string{"1", "100"}, got, "first frame, then the final state")
+	c.Frame("x")
+	assert.Zero(t, events)
+	assert.Zero(t, renders, "frames that aren't sent must not be rendered")
 }
 
 func TestAnimatePacesFrames(t *testing.T) {
-	frames := 0
-	c := &Ctx{animate: true, emit: func(Event) { frames++ }}
+	var got []string
+	c := &Ctx{animate: true, emit: func(e Event) { got = append(got, e.Frame) }}
 	start := time.Now()
-	for range 4 {
-		c.Frame("x")
+	for i := range 4 {
+		c.FrameFunc(func() string { return fmt.Sprint(i) })
 	}
-	assert.Equal(t, 4, frames, "animated runs drop nothing")
+	assert.Equal(t, []string{"0", "1", "2", "3"}, got, "animated runs drop nothing")
 	assert.GreaterOrEqual(t, time.Since(start), 3*FrameInterval, "frames are paced")
 }
 

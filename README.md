@@ -26,7 +26,7 @@ saving any `.go` file or input re-runs both parts and the tests.
 |---|---|
 | `1`–`4`, `tab` / `shift+tab`, mouse click | switch tabs |
 | `r` / `e` | run on `input.txt` / `input_example.txt` (created from the first sample when missing): only the current part on a part tab, both parts elsewhere |
-| `R` / `E` | same, animated: frames play back at 30 fps instead of being dropped (timings are meaningless) |
+| `R` / `E` | same, animated: the visualization plays back at 30 fps (timings are meaningless); `r` / `e` show none |
 | `t` / `a` | run tests / run and test |
 | `i` | choose the input for `r`/`R`: `input.txt`, the example, any other `input*.txt` in the day folder, or any file via Browse… |
 | `s` | submit the answer of the current part tab (asks for confirmation) |
@@ -97,9 +97,9 @@ func TestPart1(t *testing.T) {
 ```
 
 `ctx` is nil-safe. `ctx.Logf`, `ctx.Progress` and `ctx.Frame` feed the TUI, and `ctx.Example()`
-tells you whether you're running against example input. Frames are capped at 30 fps; in a normal
-run the ones in between are dropped and the last one is always shown, in an animated run (`R`)
-every frame is played back. Inputs and puzzle text are gitignored,
+tells you whether you're running against example input. Frames are only sent in an animated run
+(`R` / `E`), where every frame is played back at 30 fps; a normal run (`r` / `e`) shows no visualization
+and pays nothing for it. Guard visualization-only work with `ctx.Visualizing()`. Inputs and puzzle text are gitignored,
 per the AoC rules.
 
 ## Utilities (`pkg/`)

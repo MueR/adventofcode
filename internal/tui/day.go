@@ -242,8 +242,8 @@ func (d *dayModel) spin() tea.Cmd {
 // startRun (re)starts the solution for one part (1 or 2) or both (0) on the
 // selected input (see the input dialog). With example it runs
 // input_example.txt instead, creating it from the puzzle's first sample when
-// missing. With animate the frames are played back at 30 fps instead of being
-// dropped. Parts that are not run keep their last result.
+// missing. Only with animate the solution sends frames, played back at 30 fps.
+// Parts that are not run keep their last result.
 func (d *dayModel) startRun(part int, example, animate bool) tea.Cmd {
 	if d.cancel != nil {
 		d.cancel()
