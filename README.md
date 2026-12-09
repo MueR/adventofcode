@@ -43,6 +43,12 @@ titles or status messages, which makes it suitable for screen recordings: start 
 (or `E` for the example) to play that part back, and `esc` to leave. Frames larger than the screen
 scroll with the usual keys or the mouse wheel.
 
+**Recording a GIF.** `aoc gif -day 9 -part 2` runs the solution, records every frame of that part
+(without the 30 fps pacing, so it takes about as long as the solve) and writes the whole frame, not just
+what fits on screen, to `YYYY/dayNN/part2.gif` in the solution's colours. Each frame only stores what
+changed, which keeps big boards small; the command prints the size and warns above 25 MB, in which case
+`-every 2` keeps every second frame. `-example`, `-input FILE` and `-o FILE` work as you'd expect.
+
 **Other inputs.** Larger or generated data sets can be dropped into the day folder as `input_<name>.txt`
 (gitignored like the real input) and picked with `i`, or picked from anywhere with Browse…; the header
 shows the current input. From the shell: `aoc run -input FILE`. Answers from anything but the day's own
@@ -74,6 +80,7 @@ aoc fetch [-year Y] [-day D]   # refresh README.md (part 2 appears after solving
 aoc test  [-year Y] [-day D]   # go test the day
 aoc run   [-year Y] [-day D] [-part N] [-example | -input FILE]   # -example reads input_example.txt
 aoc submit -part N [-year Y] [-day D] ANSWER        # asks for confirmation
+aoc gif   [-year Y] [-day D] [-part N] [-example | -input FILE] [-o FILE] [-every N]   # record the visualization as a GIF
 ```
 
 A solution is two functions:

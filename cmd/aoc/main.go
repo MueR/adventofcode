@@ -5,6 +5,7 @@
 //	aoc fetch [-year] [-day]  re-fetch the description (e.g. after solving part 1)
 //	aoc run   [-year] [-day] [-part N] [-example | -input FILE]
 //	aoc test  [-year] [-day]
+//	aoc gif   [-year] [-day] [-part N] [-example | -input FILE] [-o FILE] [-every N]
 //	aoc submit -part N [-year] [-day] ANSWER   (asks for confirmation)
 //
 // Year and day default to today's puzzle (or the nearest sensible one).
@@ -104,6 +105,12 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("usage: aoc submit -part 1|2 [-year Y] [-day D] ANSWER")
 		}
 		return cmdSubmit(ctx, root, *year, *day, *part, fs.Arg(0))
+	case "gif":
+		a, err := parseGifArgs(fs, year, day, args)
+		if err != nil {
+			return err
+		}
+		return cmdGif(ctx, root, a, os.Stdout)
 	case "test":
 		_ = fs.Parse(args)
 		if err := calendar.Validate(*year, *day); err != nil {
