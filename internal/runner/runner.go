@@ -50,6 +50,7 @@ type Options struct {
 	Input     string // input file; default <day dir>/input.txt
 	Example   bool   // sets Ctx.Example() in the solution
 	Animate   bool   // pace frames at 30 fps instead of dropping them
+	Unpaced   bool   // with Animate: send frames as fast as they come (recording)
 }
 
 // Run compiles and runs the solution, sending progress on the returned
@@ -117,6 +118,9 @@ func execute(ctx context.Context, o Options, bin string, send func(Update)) erro
 	}
 	if o.Animate {
 		args = append(args, "-animate")
+		if o.Unpaced {
+			args = append(args, "-unpaced")
+		}
 	}
 
 	cmd := exec.CommandContext(ctx, bin, args...)

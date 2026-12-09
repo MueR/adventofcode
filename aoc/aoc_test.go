@@ -54,3 +54,14 @@ func TestAnimatePacesFrames(t *testing.T) {
 func TestTrim(t *testing.T) {
 	assert.Equal(t, "  a\nb", Trim("  a\r\nb\r\n\n"))
 }
+
+func TestUnpacedSkipsPacing(t *testing.T) {
+	var got []string
+	c := &Ctx{animate: true, unpaced: true, emit: func(e Event) { got = append(got, e.Frame) }}
+	start := time.Now()
+	for i := range 30 {
+		c.FrameFunc(func() string { return fmt.Sprint(i) })
+	}
+	assert.Len(t, got, 30, "unpaced runs drop nothing")
+	assert.Less(t, time.Since(start), 5*FrameInterval, "frames are not paced")
+}

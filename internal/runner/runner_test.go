@@ -208,3 +208,42 @@ func TestWatch(t *testing.T) {
 	case <-time.After(2 * Debounce):
 	}
 }
+
+const framesSolution = `package main
+
+import (
+	"fmt"
+
+	"github.com/MueR/adventofcode/aoc"
+)
+
+func main() { aoc.Run(part1, nil) }
+
+func part1(ctx *aoc.Ctx, input string) any {
+	for i := range 60 {
+		ctx.Frame(fmt.Sprint(i))
+	}
+	return 0
+}
+`
+
+func TestRunUnpaced(t *testing.T) {
+	if testing.Short() {
+		t.Skip("compiles a solution")
+	}
+	root := module(t, framesSolution, "x\n")
+	var built time.Time
+	var frames int
+	for u := range Run(t.Context(), Options{Root: root, Year: 2025, Day: 1, Part: 1, Animate: true, Unpaced: true}) {
+		switch {
+		case u.Kind == Built:
+			built = time.Now()
+		case u.Kind == Event && u.Event.T == aoc.EventFrame:
+			frames++
+		case u.Kind == Exited:
+			require.NoError(t, u.Err)
+		}
+	}
+	assert.Equal(t, 60, frames)
+	assert.Less(t, time.Since(built), time.Second, "60 paced frames would take 2s")
+}

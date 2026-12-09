@@ -65,6 +65,7 @@ type Ctx struct {
 	logOut  io.Writer   // plain mode log destination; nil: silent
 
 	animate bool // animated run: frames are sent, paced at 30 fps
+	unpaced bool // with animate: frames are sent without pacing (recording)
 
 	mu        sync.Mutex
 	lastFrame time.Time
@@ -121,15 +122,17 @@ func (c *Ctx) FrameFunc(render func() string) {
 	if !c.Visualizing() {
 		return
 	}
-	c.mu.Lock()
-	wait := time.Until(c.lastFrame.Add(FrameInterval))
-	c.mu.Unlock()
-	if wait > 0 {
-		time.Sleep(wait)
+	if !c.unpaced {
+		c.mu.Lock()
+		wait := time.Until(c.lastFrame.Add(FrameInterval))
+		c.mu.Unlock()
+		if wait > 0 {
+			time.Sleep(wait)
+		}
+		c.mu.Lock()
+		c.lastFrame = time.Now()
+		c.mu.Unlock()
 	}
-	c.mu.Lock()
-	c.lastFrame = time.Now()
-	c.mu.Unlock()
 	c.emit(Event{T: EventFrame, Part: c.part, Frame: render()})
 }
 
@@ -159,6 +162,7 @@ func (c *Ctx) Progress(cur, total int) {
 //	-example    set Ctx.Example() for this run
 //	-json       emit JSON events on stdout instead of plain text
 //	-animate    with -json: send visualization frames, paced at 30 fps
+//	-unpaced    with -animate: send frames without pacing (for recording a GIF)
 func Run(part1, part2 Part) {
 	_, caller, _, _ := runtime.Caller(1)
 
@@ -168,9 +172,10 @@ func Run(part1, part2 Part) {
 	example := fs.Bool("example", false, "treat the input as example input")
 	jsonOut := fs.Bool("json", false, "emit JSON events on stdout")
 	animate := fs.Bool("animate", false, "send visualization frames, paced at 30 fps (timings become meaningless)")
+	unpaced := fs.Bool("unpaced", false, "with -animate: send frames without pacing (for recording)")
 	_ = fs.Parse(os.Args[1:])
 
-	r := runner{example: *example, animate: *animate}
+	r := runner{example: *example, animate: *animate, unpaced: *unpaced}
 	if *jsonOut {
 		// Keep stdout clean for events: anything the solution prints itself
 		// ends up on stderr, which the TUI shows as raw output.
@@ -207,11 +212,12 @@ func Run(part1, part2 Part) {
 type runner struct {
 	example bool
 	animate bool
+	unpaced bool
 	emit    func(Event)
 }
 
 func (r runner) run(n int, p Part, input string) (ok bool) {
-	ctx := &Ctx{part: n, example: r.example, animate: r.animate, emit: r.emit, logOut: os.Stderr}
+	ctx := &Ctx{part: n, example: r.example, animate: r.animate, unpaced: r.unpaced, emit: r.emit, logOut: os.Stderr}
 	if r.emit != nil {
 		r.emit(Event{T: EventStart, Part: n})
 	}
