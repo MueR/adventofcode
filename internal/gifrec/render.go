@@ -2,6 +2,7 @@ package gifrec
 
 import (
 	"image"
+	"sync"
 
 	"golang.org/x/image/font/basicfont"
 	"golang.org/x/image/math/fixed"
@@ -22,21 +23,47 @@ func canvasSize(cols, rows int) (w, h int) {
 // glyph is a character's pixel mask, row by row.
 type glyph [cellW * cellH]bool
 
-var glyphs = map[rune]*glyph{}
+var (
+	glyphMu sync.Mutex
+	glyphs  = map[rune]*glyph{}
+)
 
-// glyphFor returns the mask of r, or of the font's fallback for characters it
-// doesn't have.
+// lookalikes are drawn as an ASCII character the font has.
+var lookalikes = map[rune]rune{'−': '-', '×': 'x', '★': '*', '☆': '*'}
+
+// glyphFor returns the mask of r: drawn by shape for common block, box and
+// symbol characters the font lacks, else from the font, else the font's
+// replacement character.
 func glyphFor(r rune) *glyph {
+	glyphMu.Lock()
+	defer glyphMu.Unlock()
 	if g, ok := glyphs[r]; ok {
 		return g
+	}
+	g := new(glyph)
+	if f := shape(r); f != nil {
+		for y := range cellH {
+			for x := range cellW {
+				g[y*cellW+x] = f(x-cellW/2, y-cellH/2)
+			}
+		}
+	} else {
+		fontGlyph(g, r)
+	}
+	glyphs[r] = g
+	return g
+}
+
+func fontGlyph(g *glyph, r rune) {
+	if a, ok := lookalikes[r]; ok {
+		r = a
 	}
 	face := basicfont.Face7x13
 	dot := fixed.P(0, face.Ascent)
 	dr, mask, mp, _, ok := face.Glyph(dot, r)
 	if !ok {
-		dr, mask, mp, _, _ = face.Glyph(dot, '?')
+		dr, mask, mp, _, _ = face.Glyph(dot, '\ufffd')
 	}
-	g := new(glyph)
 	for y := dr.Min.Y; y < dr.Max.Y; y++ {
 		for x := dr.Min.X; x < dr.Max.X; x++ {
 			if x < 0 || y < 0 || x >= cellW || y >= cellH {
@@ -46,8 +73,83 @@ func glyphFor(r rune) *glyph {
 			g[y*cellW+x] = a >= 0x8000
 		}
 	}
-	glyphs[r] = g
-	return g
+}
+
+// Arms of box-drawing characters.
+const (
+	armUp = 1 << iota
+	armRight
+	armDown
+	armLeft
+)
+
+// boxArms covers the light, heavy, double and rounded box-drawing lines,
+// all drawn as single-pixel lines.
+var boxArms = map[rune]int{
+	'─': armLeft | armRight, '━': armLeft | armRight, '═': armLeft | armRight,
+	'│': armUp | armDown, '┃': armUp | armDown, '║': armUp | armDown,
+	'┌': armRight | armDown, '┏': armRight | armDown, '╔': armRight | armDown, '╭': armRight | armDown,
+	'┐': armLeft | armDown, '┓': armLeft | armDown, '╗': armLeft | armDown, '╮': armLeft | armDown,
+	'└': armUp | armRight, '┗': armUp | armRight, '╚': armUp | armRight, '╰': armUp | armRight,
+	'┘': armUp | armLeft, '┛': armUp | armLeft, '╝': armUp | armLeft, '╯': armUp | armLeft,
+	'├': armUp | armDown | armRight, '┣': armUp | armDown | armRight, '╠': armUp | armDown | armRight,
+	'┤': armUp | armDown | armLeft, '┫': armUp | armDown | armLeft, '╣': armUp | armDown | armLeft,
+	'┬': armLeft | armRight | armDown, '┳': armLeft | armRight | armDown, '╦': armLeft | armRight | armDown,
+	'┴': armLeft | armRight | armUp, '┻': armLeft | armRight | armUp, '╩': armLeft | armRight | armUp,
+	'┼': armUp | armDown | armLeft | armRight, '╋': armUp | armDown | armLeft | armRight, '╬': armUp | armDown | armLeft | armRight,
+}
+
+// shape returns, for characters drawn without the font, whether the pixel
+// at (dx, dy) from the cell centre is set.
+func shape(r rune) func(dx, dy int) bool {
+	abs := func(v int) int { return max(v, -v) }
+	if arms, ok := boxArms[r]; ok {
+		return func(dx, dy int) bool {
+			return dy == 0 && (dx <= 0 && arms&armLeft != 0 || dx >= 0 && arms&armRight != 0) ||
+				dx == 0 && (dy <= 0 && arms&armUp != 0 || dy >= 0 && arms&armDown != 0)
+		}
+	}
+	switch r {
+	case '█':
+		return func(int, int) bool { return true }
+	case '▀':
+		return func(_, dy int) bool { return dy < 0 }
+	case '▄':
+		return func(_, dy int) bool { return dy >= 0 }
+	case '▌':
+		return func(dx, _ int) bool { return dx <= 0 }
+	case '▐':
+		return func(dx, _ int) bool { return dx >= 0 }
+	case '░':
+		return func(dx, dy int) bool { return (dx+dy)%4 == 0 && dy%2 == 0 }
+	case '▒':
+		return func(dx, dy int) bool { return (dx+dy)%2 == 0 }
+	case '▓':
+		return func(dx, dy int) bool { return (dx+dy)%4 != 0 || dy%2 != 0 }
+	case '·':
+		return func(dx, dy int) bool { return dx*dx+dy*dy <= 1 }
+	case '•':
+		return func(dx, dy int) bool { return abs(dx) <= 1 && abs(dy) <= 1 }
+	case '●':
+		return func(dx, dy int) bool { return dx*dx+dy*dy <= 9 }
+	case '○':
+		return func(dx, dy int) bool { d := dx*dx + dy*dy; return d <= 9 && d >= 5 }
+	case '◆':
+		return func(dx, dy int) bool { return abs(dx)+abs(dy) <= 3 }
+	case '◇':
+		return func(dx, dy int) bool { return abs(dx)+abs(dy) == 3 }
+	case '▲':
+		return func(dx, dy int) bool { return abs(dy) <= 3 && abs(dx) <= (dy+3)/2 }
+	case '▼':
+		return func(dx, dy int) bool { return abs(dy) <= 3 && abs(dx) <= (3-dy)/2 }
+	case '▶':
+		return func(dx, dy int) bool { return abs(dy) <= (dx+3)/2 }
+	case '◀':
+		return func(dx, dy int) bool { return abs(dy) <= (3-dx)/2 }
+	case '…':
+		return func(dx, dy int) bool { return dy == 4 && abs(dx)%3 == 0 }
+	}
+	return nil
 }
 
 // render draws rows of cells onto dst, which must cover the canvas from (0, 0).

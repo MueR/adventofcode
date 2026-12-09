@@ -35,8 +35,10 @@ func TestGifArgs(t *testing.T) {
 	}
 }
 
-// scratchModule creates a module depending on this repo, with 2025 day 1
-// holding the given solution and an input.txt.
+// scratchModule creates a module depending on this repo, with 2015 day 25
+// holding the given solution and an input.txt. The runner caches binaries by
+// year and day, so this must differ from what internal/runner's tests use
+// (2025 day 1): go test runs packages in parallel.
 func scratchModule(t *testing.T, mainGo string) string {
 	t.Helper()
 	if testing.Short() {
@@ -48,7 +50,7 @@ func scratchModule(t *testing.T, mainGo string) string {
 	gomod := "module giftest\n\ngo 1.27\n\nrequire github.com/MueR/adventofcode v0.0.0\n\nreplace github.com/MueR/adventofcode => " + repo + "\n"
 	gosum, err := os.ReadFile(filepath.Join(repo, "go.sum"))
 	require.NoError(t, err)
-	dir := filepath.Join(root, "2025", "day01")
+	dir := filepath.Join(root, "2015", "day25")
 	require.NoError(t, os.MkdirAll(dir, 0o755))
 	for name, content := range map[string]string{
 		filepath.Join(root, "go.mod"):   gomod,
@@ -95,30 +97,30 @@ func main() { aoc.Run(func(ctx *aoc.Ctx, _ string) any { ctx.Frame("a"); panic("
 
 func TestRecordNoFrames(t *testing.T) {
 	root := scratchModule(t, noFramesSolution)
-	_, err := record(context.Background(), root, gifArgs{year: 2025, day: 1, part: 1, every: 1}, io.Discard)
+	_, err := record(context.Background(), root, gifArgs{year: 2015, day: 25, part: 1, every: 1}, io.Discard)
 	assert.ErrorContains(t, err, "ctx.Frame")
 }
 
 func TestRecordEvery(t *testing.T) {
 	root := scratchModule(t, tenFramesSolution)
-	rec, err := record(context.Background(), root, gifArgs{year: 2025, day: 1, part: 1, every: 3}, io.Discard)
+	rec, err := record(context.Background(), root, gifArgs{year: 2015, day: 25, part: 1, every: 3}, io.Discard)
 	require.NoError(t, err)
 	assert.Equal(t, 4, rec.Len(), "frames 0, 3, 6, 9")
 }
 
 func TestRecordFailedRun(t *testing.T) {
 	root := scratchModule(t, panicSolution)
-	_, err := record(context.Background(), root, gifArgs{year: 2025, day: 1, part: 1, every: 1}, io.Discard)
+	_, err := record(context.Background(), root, gifArgs{year: 2015, day: 25, part: 1, every: 1}, io.Discard)
 	assert.ErrorContains(t, err, "kaboom")
 }
 
 func TestCmdGifWritesFile(t *testing.T) {
 	root := scratchModule(t, tenFramesSolution)
-	out := filepath.Join("2025", "day01", "part1.gif")
-	require.NoError(t, cmdGif(context.Background(), root, gifArgs{year: 2025, day: 1, part: 1, every: 1, out: out}, io.Discard))
+	out := filepath.Join("2015", "day25", "part1.gif")
+	require.NoError(t, cmdGif(context.Background(), root, gifArgs{year: 2015, day: 25, part: 1, every: 1, out: out}, io.Discard))
 	info, err := os.Stat(filepath.Join(root, out))
 	require.NoError(t, err)
 	assert.Positive(t, info.Size())
-	leftovers, _ := filepath.Glob(filepath.Join(root, "2025", "day01", "*.tmp"))
+	leftovers, _ := filepath.Glob(filepath.Join(root, "2015", "day25", "*.tmp"))
 	assert.Empty(t, leftovers)
 }

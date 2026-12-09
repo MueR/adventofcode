@@ -17,21 +17,32 @@ const (
 // text is kept: the canvas size has to be known before the first frame is
 // written, and rendering happens one frame at a time in Encode.
 type Recorder struct {
+	every  int // keep every Nth frame
+	seen   int
 	frames []string
 	delays []int
 }
 
-func NewRecorder() *Recorder { return &Recorder{} }
+// NewRecorder returns a recorder that keeps every Nth frame it is given
+// (every < 1 counts as 1). Kept frames stay up N times as long, so playback
+// keeps its length.
+func NewRecorder(every int) *Recorder { return &Recorder{every: max(every, 1)} }
 
-// Add appends a frame. A frame identical to the previous one only makes that
-// one stay up longer.
+// Add offers a frame. A kept frame identical to the previous one only makes
+// that one stay up longer.
 func (r *Recorder) Add(frame string) {
+	keep := r.seen%r.every == 0
+	r.seen++
+	if !keep {
+		return
+	}
+	delay := frameDelay * r.every
 	if n := len(r.frames); n > 0 && r.frames[n-1] == frame {
-		r.delays[n-1] += frameDelay
+		r.delays[n-1] += delay
 		return
 	}
 	r.frames = append(r.frames, frame)
-	r.delays = append(r.delays, frameDelay)
+	r.delays = append(r.delays, delay)
 }
 
 // Len is the number of distinct frames so far.

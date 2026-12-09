@@ -33,7 +33,7 @@ func parseGifArgs(fs *flag.FlagSet, year, day *int, args []string) (gifArgs, err
 	example := fs.Bool("example", false, "record a run on input_example.txt")
 	input := fs.String("input", "", "record a run on this input file instead of input.txt")
 	out := fs.String("o", "", "output file (default: <day dir>/part<N>[-example].gif)")
-	every := fs.Int("every", 1, "keep every Nth frame, for smaller files")
+	every := fs.Int("every", 1, "keep every Nth frame, for smaller files (playback keeps its length)")
 	if err := fs.Parse(args); err != nil {
 		return gifArgs{}, err
 	}
@@ -77,7 +77,7 @@ func record(ctx context.Context, root string, a gifArgs, progress io.Writer) (*g
 		}
 	}
 
-	rec := gifrec.NewRecorder()
+	rec := gifrec.NewRecorder(a.every)
 	var output []string
 	var runErr error
 	seen := 0
@@ -91,9 +91,7 @@ func record(ctx context.Context, root string, a gifArgs, progress io.Writer) (*g
 		case runner.Event:
 			switch e := u.Event; {
 			case e.T == aoc.EventFrame && e.Part == a.part:
-				if seen%a.every == 0 {
-					rec.Add(e.Frame)
-				}
+				rec.Add(e.Frame)
 				seen++
 				if time.Since(lastReport) > 200*time.Millisecond {
 					fmt.Fprintf(progress, "\rrecording… %d frames", seen)

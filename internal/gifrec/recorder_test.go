@@ -44,7 +44,7 @@ func rendered(frame string, w, h int) *image.Paletted {
 }
 
 func TestRecorderRoundTrip(t *testing.T) {
-	r := NewRecorder()
+	r := NewRecorder(1)
 	r.Add("ab\ncd")
 	r.Add("ab\nc\x1b[32mX\x1b[0m")
 	g, st := decode(t, r)
@@ -61,7 +61,7 @@ func TestRecorderRoundTrip(t *testing.T) {
 }
 
 func TestRecorderDedupesFrames(t *testing.T) {
-	r := NewRecorder()
+	r := NewRecorder(1)
 	r.Add("a")
 	r.Add("a")
 	r.Add("a")
@@ -72,7 +72,7 @@ func TestRecorderDedupesFrames(t *testing.T) {
 }
 
 func TestRecorderGrowingFrames(t *testing.T) {
-	r := NewRecorder()
+	r := NewRecorder(1)
 	r.Add("abc\nabc")
 	r.Add("a")
 	g, st := decode(t, r)
@@ -81,7 +81,7 @@ func TestRecorderGrowingFrames(t *testing.T) {
 }
 
 func TestRecorderUnchangedFrame(t *testing.T) {
-	r := NewRecorder()
+	r := NewRecorder(1)
 	r.Add("a")
 	r.Add("a\x1b[0m") // different text, same pixels
 	g, _ := decode(t, r)
@@ -98,13 +98,23 @@ func TestRecorderLargeFrame(t *testing.T) {
 		}
 		b.WriteByte('\n')
 	}
-	r := NewRecorder()
+	r := NewRecorder(1)
 	r.Add(b.String())
 	g, st := decode(t, r)
 	assert.Equal(t, rendered(b.String(), st.Width, st.Height).Pix, composite(g, 0).Pix)
 }
 
 func TestRecorderEmpty(t *testing.T) {
-	_, err := NewRecorder().Encode(io.Discard)
+	_, err := NewRecorder(1).Encode(io.Discard)
 	assert.Error(t, err)
+}
+
+func TestRecorderKeepEvery(t *testing.T) {
+	r := NewRecorder(3)
+	for _, f := range []string{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"} {
+		r.Add(f)
+	}
+	assert.Equal(t, 4, r.Len(), "frames 0, 3, 6 and 9")
+	g, _ := decode(t, r)
+	assert.Equal(t, []int{9, 9, 9, 300}, g.Delay, "kept frames stay up 3× as long, so playback keeps its length")
 }
