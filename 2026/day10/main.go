@@ -16,16 +16,18 @@ func main() { aoc.Run(part1, part2) }
 
 func part1(ctx *aoc.Ctx, input string) any {
 	product := 1
-	for _, region := range parse.Sections(input) {
-		product *= minMoves(grid.Parse(region))
+	regions := parse.Sections(input)
+	for i, region := range regions {
+		product *= minMoves(grid.Parse(region), newViz(ctx, i, len(regions)))
 	}
 	return product
 }
 
 func part2(ctx *aoc.Ctx, input string) any {
 	product := 1
-	for _, region := range parse.Sections(input) {
-		product *= broadcastMoves(grid.Parse(region))
+	regions := parse.Sections(input)
+	for i, region := range regions {
+		product *= broadcastMoves(grid.Parse(region), newViz(ctx, i, len(regions)))
 	}
 	return product
 }
@@ -36,11 +38,17 @@ type broadcast struct {
 	move [4][]uint16
 	far  []int
 	n    int
+	prev map[state]state
 }
 
-func broadcastMoves(g *grid.Grid[byte]) int {
+func broadcastMoves(g *grid.Grid[byte], v *viz) int {
 	b, start := newBroadcast(g)
-	return b.search(start)
+	if v != nil {
+		b.prev = map[state]state{}
+	}
+	cost, goal := b.search(start)
+	v.broadcast(g, b, goal)
+	return cost
 }
 
 func newBroadcast(g *grid.Grid[byte]) (broadcast, state) {
@@ -83,7 +91,7 @@ func (b broadcast) step(s state, d int) state {
 	return s
 }
 
-func (b broadcast) search(start state) int {
+func (b broadcast) search(start state) (int, state) {
 	dist := map[state]int{start: 0}
 	var buckets [][]state
 	push := func(s state, cost int) {
@@ -103,7 +111,7 @@ func (b broadcast) search(start state) int {
 				continue
 			}
 			if hs == 0 {
-				return cost
+				return cost, s
 			}
 			for d := range b.move {
 				moved := b.step(s, d)
@@ -111,12 +119,15 @@ func (b broadcast) search(start state) int {
 					continue
 				}
 				dist[moved] = cost + 1
+				if b.prev != nil {
+					b.prev[moved] = s
+				}
 				push(moved, cost+1)
 			}
 		}
 		buckets[f] = nil
 	}
-	return -1
+	return -1, start
 }
 
 func paths(g *grid.Grid[byte]) func(geom.Point) iter.Seq[geom.Point] {
@@ -131,8 +142,11 @@ func paths(g *grid.Grid[byte]) func(geom.Point) iter.Seq[geom.Point] {
 	}
 }
 
-func minMoves(g *grid.Grid[byte]) int {
-	return cheapest(distances(g, grid.FindAll(g, '@'), grid.FindAll(g, 'S')))
+func minMoves(g *grid.Grid[byte], v *viz) int {
+	robots, shelters := grid.FindAll(g, '@'), grid.FindAll(g, 'S')
+	cost, assign := cheapest(distances(g, robots, shelters))
+	v.walk(g, robots, shelters, assign)
+	return cost
 }
 
 func distances(g *grid.Grid[byte], robots, shelters []geom.Point) [][]int {
@@ -151,26 +165,34 @@ func distances(g *grid.Grid[byte], robots, shelters []geom.Point) [][]int {
 	return dist
 }
 
-func cheapest(dist [][]int) int {
+func cheapest(dist [][]int) (int, []int) {
 	robots, shelters := len(dist), len(dist[0])
 	best := make([]int, 1<<shelters)
+	last := make([]int, 1<<shelters)
 	for m := 1; m < len(best); m++ {
 		best[m] = math.MaxInt / 2
 	}
-	result := math.MaxInt
+	result, full := math.MaxInt, 0
 	for m := range best {
 		i := bits.OnesCount(uint(m))
-		if i == robots {
-			result = min(result, best[m])
+		if i == robots && best[m] < result {
+			result, full = best[m], m
 		}
 		if i >= robots {
 			continue
 		}
 		for j := range shelters {
-			if m&(1<<j) == 0 {
-				best[m|1<<j] = min(best[m|1<<j], best[m]+dist[i][j])
+			if m&(1<<j) == 0 && best[m]+dist[i][j] < best[m|1<<j] {
+				best[m|1<<j] = best[m] + dist[i][j]
+				last[m|1<<j] = j
 			}
 		}
 	}
-	return result
+
+	assign := make([]int, robots)
+	for i := robots - 1; i >= 0; i-- {
+		assign[i] = last[full]
+		full &^= 1 << last[full]
+	}
+	return result, assign
 }
