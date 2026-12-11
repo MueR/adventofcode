@@ -68,7 +68,7 @@ func distance(current byte, destination byte) int {
 }
 
 func count(instructions []byte) []int {
-	var ret = make([]int, len(instructions))
+	var ret = make([]int, len(waypoints))
 	for _, instruction := range instructions {
 		idx := bytes.IndexByte(waypoints, instruction)
 		ret[idx]++
